@@ -11,7 +11,6 @@ POST_VERSION_PATH=$BUILDINFO_PATH/post-versions
 VERSION_DEB_PREFERENCE=$BUILDINFO_PATH/versions/01-versions-deb
 WEB_VERSION_FILE=$VERSION_PATH/versions-web
 BUILD_WEB_VERSION_FILE=$BUILD_VERSION_PATH/versions-web
-REPR_MIRROR_URL_PATTERN='http:\/\/packages.trafficmanager.net\/'
 DPKG_INSTALLTION_LOCK_FILE=/tmp/.dpkg_installation.lock
 GET_RETRY_COUNT=5
 
@@ -29,12 +28,12 @@ else
 	PKG_CACHE_PATH=/sonic/target/vcache/${IMAGENAME}
 fi
 PKG_CACHE_FILE_NAME=${PKG_CACHE_PATH}/cache.tgz
-mkdir -p ${PKG_CACHE_PATH}
+[ -d ${PKG_CACHE_PATH} ] || $SUDO mkdir -p ${PKG_CACHE_PATH}
 
 . ${BUILDINFO_PATH}/scripts/utils.sh
 
 
-URL_PREFIX=$(echo "${PACKAGE_URL_PREFIX}" | sed -E "s#(//[^/]*/).*#\1#")
+URL_PREFIX=$(echo "${BUILD_PACKAGES_URL}" | sed -E "s#(//[^/]*/).*#\1#")
 
 log_err()
 {
@@ -112,27 +111,27 @@ get_version_cache_option()
 set_reproducible_mirrors()
 {
     # Remove the charater # in front of the line if matched
-    local expression="s/^#\s*\(.*$REPR_MIRROR_URL_PATTERN\)/\1/"
+    local expression="s,^#\s*\(.*$BUILD_SNAPSHOT_URL\),\1,"
     # Add the character # in front of the line, if not match the URL pattern condition
-    local expression2="/^#*deb.*$REPR_MIRROR_URL_PATTERN/! s/^#*deb/#&/"
+    local expression2="\,^#*deb.*$BUILD_SNAPSHOT_URL,! s,^#*deb,#&,"
     local expression3="\$a#SET_REPR_MIRRORS"
     if [ "$1" = "-d" ]; then
         # Add the charater # in front of the line if match
-        expression="s/^deb.*$REPR_MIRROR_URL_PATTERN/#\0/"
+        expression="s,^deb.*$BUILD_SNAPSHOT_URL,#\0,"
         # Remove the character # in front of the line, if not match the URL pattern condition
-        expression2="/^#*deb.*$REPR_MIRROR_URL_PATTERN/! s/^#\s*(#*deb)/\1/"
+        expression2="\,^#*deb.*$BUILD_SNAPSHOT_URL,! s,^#\s*(#*deb),\1,"
         expression3="/#SET_REPR_MIRRORS/d"
     fi
     if [[ "$1" != "-d" ]] && [ -f /etc/apt/sources.list.d/debian.sources ]; then
-        mv /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list.d/debian.sources.back
+        $SUDO mv /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list.d/debian.sources.back
     fi
     if [[ "$1" == "-d" ]] && [ -f /etc/apt/sources.list.d/debian.sources.back ]; then
-        mv /etc/apt/sources.list.d/debian.sources.back /etc/apt/sources.list.d/debian.sources
+        $SUDO mv /etc/apt/sources.list.d/debian.sources.back /etc/apt/sources.list.d/debian.sources
     fi
 
     local mirrors="/etc/apt/sources.list $(find /etc/apt/sources.list.d/ -type f)"
     for mirror in $mirrors; do
-        if ! grep -iq "$REPR_MIRROR_URL_PATTERN" "$mirror"; then
+        if ! grep -iq "$BUILD_SNAPSHOT_URL" "$mirror"; then
             continue
         fi
 
@@ -212,7 +211,7 @@ download_packages()
                 else
 
                     local version_filename="${filename}-${version}"
-                    local proxy_url="${PACKAGE_URL_PREFIX}/${version_filename}"
+                    local proxy_url="${BUILD_PACKAGES_URL}/${version_filename}"
                     local url_exist=$(check_if_url_exist $proxy_url)
                     if [ "$url_exist" == y ]; then
                         parameters[$i]=$proxy_url
@@ -256,7 +255,7 @@ download_packages()
         if [ $result -eq 0 ]; then
             break
         fi
-        log_err "Try $i: $REAL_COMMAND failed to get: ${parameters[@]}. Retry.."
+        log_err "Try $i: $REAL_COMMAND failed to get: ${parameters[*]}. Retry.."
     done
 
     # Return if there is any error
@@ -290,6 +289,44 @@ download_packages()
     done
 
     return $result
+}
+
+# Drop the frozen pins in the constraint file $1 that the pip arguments after it rule out:
+# the pin of a package the install requires at another version, and of a local wheel's own package.
+release_pip_constraints()
+{
+    local constraint_file=$1
+    shift
+    local python=$(sed -n '1s/^#![[:space:]]*//p' "$REAL_COMMAND")
+    [[ "$python" == */env\ * ]] && python=$(command -v ${python#* })
+    python=${python%% *}
+    [ -x "$python" ] || return 0
+    "$python" $BUILDINFO_PATH/scripts/pip_release_constraints.py "$constraint_file" "$@" ||
+        echo "pip build hook: could not read the install's requirements; every frozen version stays a constraint" 1>&2
+}
+
+# Run a command, copying its stdout and its stderr to the file $1, each still on its
+# own stream, and return the command's exit status. pip writes the explanation of a
+# resolution failure, which names the blocking pins, to stdout.
+run_logged()
+{
+    local log=$1 rc_file=$(mktemp) rc
+    shift
+    : > $log
+    { { "$@" 2>&1 1>&3; echo $? > $rc_file; } | tee -a $log 1>&2; } 3>&1 | tee -a $log
+    rc=$(cat $rc_file)
+    rm -f $rc_file
+    return $rc
+}
+
+# Drop the pin of package $2 from the constraint file $1, matching the name as pip
+# normalizes it.
+drop_pip_pin()
+{
+    local name=$(echo "$2" | tr '[:upper:]' '[:lower:]' | sed 's/[-_.]\+/-/g')
+    awk -F'==' -v name="$name" '{ n = tolower($1); gsub(/[-_.]+/, "-", n); if (n != name) print }' \
+        $1 > $1.new
+    mv -f $1.new $1
 }
 
 run_pip_command()
@@ -327,7 +364,17 @@ run_pip_command()
     local count=0
     local pip_version_file=$PIP_VERSION_FILE
     local tmp_version_file=$(mktemp)
+    # A pin an earlier install in this image build had to release stays released, so a
+    # later install does not bring it back. pre_run_buildinfo and post_run_cleanup remove
+    # the record, so it does not reach an image built FROM this one.
+    local released_file=$pip_version_file.released
+    local released newly_released=""
     [ -f "$pip_version_file" ] && cp -f $pip_version_file $tmp_version_file
+    if [ -f "$released_file" ]; then
+        for released in $(cat $released_file); do
+            drop_pip_pin $tmp_version_file $released
+        done
+    fi
     for para in "${parameters[@]}"
     do
         ([ "$para" == "-c" ] || [ "$para" == "--constraint" ]) && found=y
@@ -346,27 +393,83 @@ run_pip_command()
     done
 
     if [ "$found" == "n" ] && [ "$install" == "y" ]; then
+        # A pin the install's own requirements release stays released too, so a later
+        # install does not bring it back and downgrade what this one installed.
+        local pins_before=$(cut -d= -f1 $tmp_version_file | sort -u)
+        release_pip_constraints "$tmp_version_file" "$@"
+        newly_released+=$(comm -23 <(echo "$pins_before") <(cut -d= -f1 $tmp_version_file | sort -u) | sed 's/^/ /' | tr -d '\n')
         parameters+=("-c")
         parameters+=("${tmp_version_file}")
     fi
 
-    if [ ! -z "$(get_version_cache_option)" ]; then
-        FLOCK ${PIP_CACHE_PATH}
-        $REAL_COMMAND ${PKG_CACHE_OPTION} "${parameters[@]}"
-        local result=$?
-        chmod -f -R 777 ${PIP_CACHE_PATH}
-        touch ${PIP_CACHE_PATH}
-        FUNLOCK ${PIP_CACHE_PATH}
-    else
-        $REAL_COMMAND "${parameters[@]}"
-		local result=$?
-		if [ "$result" != 0 ]; then
-			echo "Failed to run the command with constraint, try to install with the original command" 1>&2
-			$REAL_COMMAND "$@"
-			result=$?
-		fi
-	fi
-    rm $tmp_version_file
+    # The hook builds without isolation, so a source build uses the build tools installed
+    # here. Remember whether the hook, not the caller, asked for it.
+    local hook_no_isolation=n
+    if [ "$install" == "y" ] && [ "$ENABLE_VERSION_CONTROL_PY" == "y" ]; then
+        [[ " ${parameters[*]} " == *" --no-build-isolation "* ]] || hook_no_isolation=y
+        parameters+=("--no-build-isolation")
+    fi
+
+    local result attempt pins pin name before param
+    local pip_log=$(mktemp)
+    for attempt in 1 2 3 4 5; do
+        if [ ! -z "$(get_version_cache_option)" ]; then
+            FLOCK ${PIP_CACHE_PATH}
+            run_logged $pip_log $REAL_COMMAND ${PKG_CACHE_OPTION} "${parameters[@]}"
+            result=$?
+            chmod -f -R 777 ${PIP_CACHE_PATH}
+            touch ${PIP_CACHE_PATH}
+            FUNLOCK ${PIP_CACHE_PATH}
+        else
+            run_logged $pip_log $REAL_COMMAND "${parameters[@]}"
+            result=$?
+        fi
+        [ "$result" == 0 ] || [ "$found" == "y" ] || [ "$install" != "y" ] && break
+        # The resolver names each frozen pin that blocks it, such as a pin whose newer
+        # dependents need a newer release, or one with no usable wheel on this architecture.
+        # pip also names a package whose pin it cannot apply because the installed copy came
+        # from a Debian package it cannot uninstall. Release only those, for the rest of this
+        # build, and try again.
+        pins=$( (sed -n 's/.*The user requested (constraint) \([^ =]*\)==.*/\1/p' $pip_log
+                 sed -n "s/.*Cannot uninstall '\{0,1\}\([A-Za-z0-9][A-Za-z0-9._-]*\).*/\1/p" $pip_log) | sort -u)
+        before=$(wc -l < $tmp_version_file)
+        for name in $pins; do
+            pin=$(awk -F'==' -v name="$(echo "$name" | tr '[:upper:]' '[:lower:]' | sed 's/[-_.]\+/-/g')" \
+                '{ n = tolower($1); gsub(/[-_.]+/, "-", n); if (n == name) print }' $tmp_version_file)
+            [ -z "$pin" ] && continue
+            # A package pinned under two spellings matches two lines. Keep the message on one
+            # line, so a check that reads it, such as build_vs_configured_host.sh, sees it whole.
+            echo "pip build hook: the frozen ${pin//$'\n'/, } blocks the install, releasing it for the rest of this build" 1>&2
+            drop_pip_pin $tmp_version_file $name
+            newly_released+=" $name"
+        done
+        [ "$(wc -l < $tmp_version_file)" != "$before" ] && continue
+        # A package built from source, such as one with no wheel for this architecture, can
+        # need build tools that are not installed here. Build it once more in pip's isolated
+        # build environment, which fetches them for the build only. The frozen versions stay
+        # constraints on everything the install puts in place.
+        if [ "$hook_no_isolation" == "y" ] &&
+           grep -qE 'metadata-generation-failed|failed-wheel-build|Failed building wheel|Failed to build' $pip_log; then
+            echo "pip build hook: a package failed to build without build isolation, building it isolated; the frozen versions stay constraints" 1>&2
+            local isolated=()
+            for param in "${parameters[@]}"; do
+                [ "$param" == "--no-build-isolation" ] || isolated+=("$param")
+            done
+            parameters=("${isolated[@]}")
+            hook_no_isolation=n
+            continue
+        fi
+        # Nothing changed; the same install would fail the same way.
+        break
+    done
+    # Keep a release only when the install it was made for succeeded.
+    if [ "$result" == 0 ] && [ -n "$newly_released" ] && [ -f "$pip_version_file" ]; then
+        printf '%s\n' $newly_released | $SUDO tee -a $released_file > /dev/null
+    fi
+    if [ "$result" != 0 ] && [ "$install" == "y" ]; then
+        echo "pip build hook: the install failed with the frozen versions in $pip_version_file as constraints" 1>&2
+    fi
+    rm -f $tmp_version_file $pip_log
     return $result
 }
 
@@ -424,7 +527,7 @@ check_dpkg_need_lock()
 # Print warning message if a debian package version not specified when debian version control enabled.
 check_apt_version()
 {
-    VERSION_FILE="${VERSION_PATH}/versions-deb"
+    local VERSION_FILE="${VERSION_PATH}/versions-deb"
     local install=$(check_apt_install "$@")
     if [ "$ENABLE_VERSION_CONTROL_DEB" == "y" ] && [ "$install" == "y" ]; then
         for para in "$@"
@@ -441,7 +544,7 @@ check_apt_version()
                 continue
             else
                 package=$para
-                if ! grep -q "^${package}=" $VERSION_FILE; then
+                if ! grep -q "^${package}==" "$VERSION_FILE"; then
                     echo "Warning: the version of the package ${package} is not specified." 1>&2
                 fi
             fi
@@ -488,6 +591,9 @@ update_preference_deb()
         for pacakge_version in $(cat "$version_file"); do
             package=$(echo $pacakge_version | awk -F"==" '{print $1}')
             version=$(echo $pacakge_version | awk -F"==" '{print $2}')
+            # Strip +fips suffix — FIPS packages are locally rebuilt
+            # and not available from Debian apt repos
+            version="${version%+fips}"
             echo -e "Package: $package\nPin: version $version\nPin-Priority: 999\n\n" >> $VERSION_DEB_PREFERENCE
         done
     fi
@@ -505,7 +611,10 @@ update_version_file()
     [ -f "$version_file" ] && package_versions="$package_versions $(cat $version_file)"
     declare -A versions
     for pacakge_version in $package_versions; do
-        package=$(echo $pacakge_version | awk -F"==" '{print $1}')
+        # convert package name to lower case to avoid the issue caused by the case sensitivity of pip package name 
+        #for example, "PyYAML" and "pyyaml" are the same package but with different case, 
+        # which will cause the issue when we merge the versions pyyaml==6.0.1 and PyYAML==6.0.3.
+        package=$(echo $pacakge_version | awk -F"==" '{print $1}' | tr '[:upper:]' '[:lower:]')
         version=$(echo $pacakge_version | awk -F"==" '{print $2}')
         if [ -z "$package" ] || [ -z "$version" ]; then
             continue

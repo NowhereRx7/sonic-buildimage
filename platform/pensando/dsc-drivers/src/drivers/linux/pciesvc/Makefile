@@ -7,23 +7,19 @@ obj-m := $(MODNAME).o
 
 $(shell echo '#define PCIESVC_VERSION "'`date`'"' >version.h)
 
-kpci :=
-
-pciesvc-src := $(shell cd $(PWD) && ls pciesvc/src/*.c)
-pciesvc-obj := $(patsubst %.c,%.o,$(pciesvc-src))
-kpci += $(pciesvc-obj)
-
 INCLUDES = -I/sonic/platform/pensando/dsc-drivers/src/drivers/linux/pciesvc \
 	   -I/sonic/platform/pensando/dsc-drivers/src/drivers/linux/pciesvc/pciesvc/include \
 	   -I/sonic/platform/pensando/dsc-drivers/src/drivers/linux/pciesvc/pciesvc/src \
-	   -I/sonic/src/sonic-linux-kernel/linux-6.1.94/include/linux
+	   -I/usr/src/linux-headers-$(shell echo $(KVERSION) | sed 's/-arm64//')-common/include/linux
 	   #-I/usr/include \
-	   #-I$(PWD) \
-	   #-I/sonic/src/sonic-linux-kernel/linux-6.1.94/debian/build/build_arm64_none_arm64
-$(MODNAME)-y := $(kpci) kpci_get_entry.o kpcimgr_module.o kpcinterface.o \
-	     kpci_entry.o kpci_kexec.o kpci_test.o pciesvc_end.o
+	   #-I$(PWD)
 
-KDIR := /sonic/src/sonic-linux-kernel/linux-6.1.94/debian/build/build_arm64_none_arm64
+# Unity build: compile all .c files as a single translation unit
+# This eliminates cross-file BL/ADRP instructions for kexec compatibility
+# Only kpci_entry.S (assembly) needs to be compiled separately
+$(MODNAME)-y := pciesvc_unity.o kpci_entry.o
+
+KDIR := /lib/modules/$(KVERSION)/build
 PWD := $(shell pwd)
 UTS := X$(shell grep UTS_RELEASE $(KDIR)/include/generated/utsrelease.h)
 REL := $(shell echo $(UTS) | awk '{ print $$3 }' | sed -e 's/"//g')
@@ -46,7 +42,7 @@ cc-option = $(shell set -e;		\
 	fi)
 
 KCFLAGS = -fno-jump-tables -fno-stack-protector -fno-function-sections -fno-dse -ffreestanding -fno-builtin
-KCFLAGS += -fno-data-sections -isystem /usr/lib/gcc/aarch64-linux-gnu/12/include
+KCFLAGS += -fno-data-sections
 KCFLAGS += $(call cc-option,-fno-store-merging,)
 KCFLAGS += $(INCLUDES) -DASIC_ELBA -DPCIESVC_SYSTEM_EXTERN
 KOPT = KCFLAGS="$(KCFLAGS)"

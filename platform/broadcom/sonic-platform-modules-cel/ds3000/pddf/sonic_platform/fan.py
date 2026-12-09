@@ -34,6 +34,21 @@ class Fan(PddfFan):
             return super().get_presence()
         return super().get_presence()
 
+    def get_name(self):
+        """
+        Retrieves the fan name
+        Returns: String containing fan-name
+        """
+        fan_name = None
+
+        if self.is_psu_fan and "fan_name" in self.plugin_data['PSU']:
+            fan_name = self.plugin_data['PSU']['fan_name'][str(self.fans_psu_index)][str(self.fan_index)]
+
+        elif not self.is_psu_fan and "name" in self.plugin_data['FAN']:
+            fan_name = self.plugin_data['FAN']['name'][str(self.fantray_index)][str(self.fan_index)]
+
+        return super().get_name() if fan_name is None else fan_name
+
     def get_direction(self):
         """
           Retrieves the direction of fan
@@ -158,11 +173,7 @@ class Fan(PddfFan):
             print("Setting fan speed is not allowed !")
             return False
 
-        if(self.plugin_data['FAN']['duty_cycle_to_pwm'].isnumeric())
-            duty_cycle_to_pwm = int(self.plugin_data['FAN']['duty_cycle_to_pwm'])
-        else:
-            return False
-        pwm = int(round(duty_cycle_to_pwm(speed)))
+        pwm = int(round(self._duty_cycle_to_pwm.convert(speed)))
 
         if self._api_helper.is_bmc_present():
             status, data = self._api_helper.get_cmd_output(self.BMC_FAN_FSC_STATUS_CMD)

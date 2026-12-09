@@ -38,6 +38,17 @@ def test_constructor():#m1, m2, m3):
     assert len(m.bbr_enabled_pgs) == 0
     assert m.directory.get("CONFIG_DB", "BGP_BBR", "status") == "disabled"
 
+
+@patch('bgpcfgd.managers_bbr.swsscommon.ConfigDBConnector')
+def test_config_db_uses_unix_socket(mock_config_db):
+    mock_config_db.return_value.get_table.return_value = {}
+    mgr = BBRMgr.__new__(BBRMgr)
+    mgr.table_name = "BGP_BBR"
+
+    assert mgr.get_bbr_status_from_config_db() is None
+    mock_config_db.assert_called_once_with(use_unix_socket_path=True)
+    mock_config_db.return_value.connect.assert_called_once_with()
+
 @patch('bgpcfgd.managers_bbr.log_info')
 def set_handler_common(key, value,
                        is_enabled, is_valid,
@@ -309,9 +320,12 @@ def test___set_prepare_config_enabled():
         'router bgp 65500',
         ' address-family ipv4',
         '  neighbor PEER_V4 allowas-in 1',
+        " exit-address-family",
         ' address-family ipv6',
         '  neighbor PEER_V4 allowas-in 1',
         '  neighbor PEER_V6 allowas-in 1',
+        " exit-address-family",
+        "exit"
         ])
 
 def test___set_prepare_config_disabled():
@@ -322,9 +336,12 @@ def test___set_prepare_config_disabled():
         'router bgp 65500',
         ' address-family ipv4',
         '  no neighbor PEER_V4 allowas-in 1',
+        " exit-address-family",
         ' address-family ipv6',
         '  no neighbor PEER_V4 allowas-in 1',
         '  no neighbor PEER_V6 allowas-in 1',
+        " exit-address-family",
+        "exit"
     ])
 
 def test___set_prepare_config_enabled_part():
@@ -336,9 +353,12 @@ def test___set_prepare_config_enabled_part():
         'router bgp 65500',
         ' address-family ipv4',
         '  neighbor PEER_V4 allowas-in 1',
+        " exit-address-family",
         ' address-family ipv6',
         '  neighbor PEER_V4 allowas-in 1',
         '  neighbor PEER_V6 allowas-in 1',
+        " exit-address-family",
+        "exit"
     ])
 
 def test___set_prepare_config_disabled_part():
@@ -350,9 +370,12 @@ def test___set_prepare_config_disabled_part():
         'router bgp 65500',
         ' address-family ipv4',
         '  no neighbor PEER_V4 allowas-in 1',
+        " exit-address-family",
         ' address-family ipv6',
         '  no neighbor PEER_V4 allowas-in 1',
         '  no neighbor PEER_V6 allowas-in 1',
+        " exit-address-family",
+        "exit"
     ])
 def test___set_prepare_config_enabled_multiple_peers():
     __set_prepare_config_common("enabled", {
@@ -365,10 +388,13 @@ def test___set_prepare_config_enabled_multiple_peers():
         '  neighbor PEER_V4 allowas-in 1',
         '  neighbor PEER_V4_DEPLOYMENT_ID_0 allowas-in 1',
         '  neighbor PEER_V4_DEPLOYMENT_ID_1 allowas-in 1',
+        " exit-address-family",
         ' address-family ipv6',
         '  neighbor PEER_V6 allowas-in 1',
         '  neighbor PEER_V6_DEPLOYMENT_ID_0 allowas-in 1',
         '  neighbor PEER_V6_DEPLOYMENT_ID_1 allowas-in 1',
+        " exit-address-family",
+        "exit"
         ],
         {"PEER_V4", "PEER_V4_DEPLOYMENT_ID_0", "PEER_V4_DEPLOYMENT_ID_1", "PEER_V6", "PEER_V6_DEPLOYMENT_ID_0", "PEER_V6_DEPLOYMENT_ID_1"})
 
@@ -383,10 +409,13 @@ def test___set_prepare_config_disabled_multiple_peers():
         '  no neighbor PEER_V4 allowas-in 1',
         '  no neighbor PEER_V4_DEPLOYMENT_ID_0 allowas-in 1',
         '  no neighbor PEER_V4_DEPLOYMENT_ID_1 allowas-in 1',
+        " exit-address-family",
         ' address-family ipv6',
         '  no neighbor PEER_V6 allowas-in 1',
         '  no neighbor PEER_V6_DEPLOYMENT_ID_0 allowas-in 1',
         '  no neighbor PEER_V6_DEPLOYMENT_ID_1 allowas-in 1',
+        " exit-address-family",
+        "exit"
         ],
         {"PEER_V4", "PEER_V4_DEPLOYMENT_ID_0", "PEER_V4_DEPLOYMENT_ID_1", "PEER_V6", "PEER_V6_DEPLOYMENT_ID_0", "PEER_V6_DEPLOYMENT_ID_1"})
 

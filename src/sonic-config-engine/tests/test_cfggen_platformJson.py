@@ -21,7 +21,7 @@ class TestCfgGenPlatformJson(TestCase):
 
     def setUp(self):
         self.test_dir = os.path.dirname(os.path.realpath(__file__))
-        self.script_file = [utils.PYTHON_INTERPRETTER, os.path.join(self.test_dir, '..', 'sonic-cfggen')]
+        self.script_file = utils.cfggen_command(os.path.join(self.test_dir, '..', 'sonic-cfggen'))
         self.platform_sample_graph = os.path.join(self.test_dir, 'platform-sample-graph.xml')
         self.platform_json = os.path.join(self.test_dir, 'sample_platform.json')
         self.hwsku_json = os.path.join(self.test_dir, 'sample_hwsku.json')
@@ -116,3 +116,242 @@ class TestCfgGenPlatformJson(TestCase):
         (ports, _, _) = get_port_config(port_config_file=self.platform_json)
         self.assertNotEqual(ports, None)
         self.assertEqual(ports, {})
+
+    @mock.patch('portconfig.db_connect_configdb', return_value=None)
+    @mock.patch('portconfig.device_info.get_localhost_info', return_value=None)
+    def test_platform_json_asic_alias_maps(self, mock_localhost, mock_configdb):
+        for asic_name in ('asic0', 'asic1'):
+            ports, alias_map, asic_alias_map = get_port_config(
+                port_config_file=self.platform_json,
+                hwsku_config_file=self.hwsku_json, asic_name=asic_name)
+
+            self.assertTrue(ports)
+            self.assertEqual(asic_alias_map, {
+                port['alias']: name for name, port in ports.items()
+            })
+            for name, port in ports.items():
+                # Both steps used by minigraph must resolve each breakout port.
+                self.assertEqual(alias_map[port['alias']], name)
+                self.assertEqual(alias_map[asic_alias_map[port['alias']]], name)
+
+    @mock.patch('portconfig.db_connect_configdb', return_value=None)
+    @mock.patch('portconfig.device_info.get_localhost_info', return_value=None)
+    def test_platform_json_host_alias_maps(self, mock_localhost, mock_configdb):
+        ports, alias_map, asic_alias_map = get_port_config(
+            port_config_file=self.platform_json,
+            hwsku_config_file=self.hwsku_json)
+
+        self.assertTrue(ports)
+        self.assertEqual(alias_map, {
+            port['alias']: name for name, port in ports.items()
+        })
+        self.assertEqual(asic_alias_map, {})
+
+    @mock.patch('portconfig.db_connect_configdb', return_value=None)
+    @mock.patch('portconfig.device_info.get_localhost_info', return_value=None)
+    @mock.patch('portconfig.parse_platform_json_file')
+    def test_platform_json_preserves_asic_names(self, mock_parse,
+                                              mock_localhost, mock_configdb):
+        # Preserve explicit ASIC names if the JSON parser supplies them.
+        mock_parse.return_value = (
+            {'Ethernet0': {'alias': 'Eth1/1'},
+             'Ethernet4': {'alias': 'Eth2/1', 'asic_port_name': 'Eth1-ASIC0'}},
+            {'Eth1/1': 'Ethernet0', 'Eth2/1': 'Ethernet4'},
+            {'Eth1/1': 'Eth0-ASIC0'})
+
+        _, alias_map, asic_alias_map = get_port_config(
+            port_config_file=self.platform_json,
+            hwsku_config_file=self.hwsku_json, asic_name='asic0')
+
+        self.assertEqual(asic_alias_map, {
+            'Eth1/1': 'Eth0-ASIC0', 'Eth2/1': 'Eth1-ASIC0'
+        })
+        self.assertEqual(alias_map, {
+            'Eth1/1': 'Ethernet0', 'Eth2/1': 'Ethernet4',
+            'Eth0-ASIC0': 'Ethernet0', 'Eth1-ASIC0': 'Ethernet4'
+        })
+
+    # Check that FEC 'rs' is properly set for lanes with speed >= 50G per lane
+    def test_fec_rs(self):
+        # Ethernet0 is 1x100G
+        argument = ['-m', self.platform_sample_graph, '-p', self.platform_json, '-S', self.hwsku_json, '-v', "PORT[\'Ethernet0\']"]
+        output = self.run_script(argument)
+        port_config = utils.to_dict(output.strip())
+        self.assertIn('fec', port_config)
+        self.assertEqual(port_config['fec'], 'rs')
+
+        # Ethernet4 is 2x50G
+        argument = ['-m', self.platform_sample_graph, '-p', self.platform_json, '-S', self.hwsku_json, '-v', "PORT[\'Ethernet4\']"]
+        output = self.run_script(argument)
+        port_config = utils.to_dict(output.strip())
+        self.assertNotIn('fec', port_config)
+
+    # Check FEC logic with custom platform.json
+    def test_fec_rs_custom(self):
+        test_platform_json = {
+            "interfaces": {
+                "Ethernet200": {
+                    "index": "50,50,50,50,50,50,50,50",
+                    "lanes": "200,201,202,203,204,205,206,207",
+                    "breakout_modes": {
+                        "8x800G": ["Eth50/1", "Eth50/2", "Eth50/3", "Eth50/4", "Eth50/5", "Eth50/6", "Eth50/7", "Eth50/8"]
+                    }
+                },
+                "Ethernet208": {
+                    "index": "51,51,51,51",
+                    "lanes": "208,209,210,211",
+                    "breakout_modes": {
+                        "4x25G": ["Eth51/1", "Eth51/2", "Eth51/3", "Eth51/4"]
+                    }
+                }
+            }
+        }
+
+        test_hwsku_json = {
+            "interfaces": {
+                "Ethernet200": {"default_brkout_mode": "8x800G"},
+                "Ethernet208": {"default_brkout_mode": "4x25G"},
+            }
+        }
+
+        with mock.patch('portconfig.readJson') as mock_read_json:
+            def side_effect(filename):
+                if 'platform' in filename:
+                    return test_platform_json
+                elif 'hwsku' in filename:
+                    return test_hwsku_json
+                return None
+
+            mock_read_json.side_effect = side_effect
+
+            from portconfig import get_child_ports
+            ports = get_child_ports("Ethernet200", "8x800G", "test_platform.json")
+            self.assertIn('fec', ports['Ethernet200'])
+            self.assertEqual(ports['Ethernet200']['fec'], 'rs')
+
+            ports = get_child_ports("Ethernet208", "4x25G", "test_platform.json")
+            self.assertNotIn('fec', ports['Ethernet208'])
+
+    # Check FEC logic for edge cases around the 50G per lane threshold
+    def test_fec_rs_for_edge_cases(self):
+        test_platform_json = {
+            "interfaces": {
+                "Ethernet200": {
+                    "index": "50,50",
+                    "lanes": "200,201",
+                    "breakout_modes": {
+                        "1x100G": ["Eth50/1"], 
+                        "2x50G": ["Eth50/1", "Eth50/2"]
+                    }
+                },
+                "Ethernet204": {
+                    "index": "51,51",
+                    "lanes": "204,205",
+                    "breakout_modes": {
+                        "1x102G": ["Eth51/1"]
+                    }
+                },
+                "Ethernet208": {
+                    "index": "52",
+                    "lanes": "208",
+                    "breakout_modes": {
+                        "1x50G": ["Eth52/1"]
+                    }
+                },
+                "Ethernet212": {
+                    "index": "53",
+                    "lanes": "212",
+                    "breakout_modes": {
+                        "1x49G": ["Eth53/1"]
+                    }
+                }
+            }
+        }
+
+        test_hwsku_json = {
+            "interfaces": {
+                "Ethernet200": {"default_brkout_mode": "1x100G"},
+                "Ethernet204": {"default_brkout_mode": "1x102G"},
+                "Ethernet208": {"default_brkout_mode": "1x50G"},
+                "Ethernet212": {"default_brkout_mode": "1x49G"}
+            }
+        }
+
+        with mock.patch('portconfig.readJson') as mock_read_json:
+            def side_effect(filename):
+                if 'platform' in filename:
+                    return test_platform_json
+                elif 'hwsku' in filename:
+                    return test_hwsku_json
+                return None
+
+            mock_read_json.side_effect = side_effect
+
+            from portconfig import get_child_ports
+            ports = get_child_ports("Ethernet200", "1x100G", "test_platform.json")
+            self.assertIn('fec', ports['Ethernet200'])
+            self.assertEqual(ports['Ethernet200']['fec'], 'rs')
+
+            ports = get_child_ports("Ethernet204", "1x102G", "test_platform.json")
+            self.assertIn('fec', ports['Ethernet204'])
+            self.assertEqual(ports['Ethernet204']['fec'], 'rs')
+
+            ports = get_child_ports("Ethernet208", "1x50G", "test_platform.json")
+            self.assertIn('fec', ports['Ethernet208'])
+            self.assertEqual(ports['Ethernet208']['fec'], 'rs')
+
+            ports = get_child_ports("Ethernet212", "1x49G", "test_platform.json")
+            self.assertNotIn('fec', ports['Ethernet212'])
+
+    @mock.patch('portconfig.readJson')
+    def test_subport_for_mixed_width_breakout(self, mock_read_json):
+        test_platform_json = {
+            "interfaces": {
+                "Ethernet192": {
+                    "index": "25,25,25,25,25,25,25,25",
+                    "lanes": "192,193,194,195,196,197,198,199",
+                    "breakout_modes": {
+                        "8x100G[50G]": [
+                            "etp25a", "etp25b", "etp25c", "etp25d",
+                            "etp25e", "etp25f", "etp25g", "etp25h"
+                        ],
+                        "4x100G[50G](4)+1x400G[200G](4)": [
+                            "etp25a", "etp25b", "etp25c", "etp25d", "etp25e"
+                        ],
+                        "1x400G[200G](4)+4x100G[50G](4)": [
+                            "etp25a", "etp25b", "etp25c", "etp25d", "etp25e"
+                        ],
+                        "2x400G[200G](4)+1x800G[400G](4)": [
+                            "etp25a", "etp25b", "etp25c"
+                        ]
+                    }
+                }
+            }
+        }
+        mock_read_json.return_value = test_platform_json
+
+        from portconfig import get_child_ports
+
+        expected_subports = {
+            "8x100G[50G]": ["1", "2", "3", "4", "5", "6", "7", "8"],
+            "4x100G[50G](4)+1x400G[200G](4)": ["1", "2", "3", "4", "2"],
+            "1x400G[200G](4)+4x100G[50G](4)": ["1", "5", "6", "7", "8"],
+            # Exact mode from issue #29427 (Mellanox-SN6600)
+            "2x400G[200G](4)+1x800G[400G](4)": ["1", "2", "2"]
+        }
+
+        for breakout_mode, expected in expected_subports.items():
+            ports = get_child_ports("Ethernet192", breakout_mode, "test_platform.json")
+            port_configs = [ports[name] for name in sorted(
+                ports, key=lambda name: int(name.replace("Ethernet", "")))]
+            self.assertEqual(
+                [port["subport"] for port in port_configs],
+                expected
+            )
+
+            for port in port_configs:
+                lanes = [int(lane) for lane in port["lanes"].split(",")]
+                subport_lane_offset = (
+                    (int(port["subport"]) - 1) * len(lanes)
+                )
+                self.assertEqual(subport_lane_offset, lanes[0] - 192)

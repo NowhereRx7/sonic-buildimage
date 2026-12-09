@@ -1,0 +1,75 @@
+{% from "dockers/dockerfile-macros.j2" import install_debian_packages, install_python_wheels, copy_files, rsync_from_builder_stage %}
+ARG BASE=docker-config-engine-trixie-{{DOCKER_USERNAME}}:{{DOCKER_USERTAG}}
+
+FROM $BASE AS base
+
+ARG docker_container_name
+ARG image_version
+
+## Make apt-get non-interactive
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Pass the image_version to container
+ENV IMAGE_VERSION=$image_version
+
+RUN apt-get update
+
+{% if docker_sonic_otel_debs.strip() -%}
+# Copy locally-built Debian package dependencies
+{{ copy_files("debs/", docker_sonic_otel_debs.split(' '), "/debs/") }}
+
+# Install locally-built Debian packages and implicitly install their dependencies
+{{ install_debian_packages(docker_sonic_otel_debs.split(' ')) }}
+{%- endif %}
+
+# Install dependencies
+RUN apt-get install -y \
+    ca-certificates \
+    curl \
+    wget
+
+# Install OpenTelemetry Collector from official .deb package. Renovate updates
+# each architecture's OTEL_TAG and OTEL_SHA256 together, from the new release's
+# package, so keep the two lines adjacent; the new hash is reviewed in its PR.
+{% if CONFIGURED_ARCH == "armhf" %}
+ARG OTEL_ARCH=armv7
+ARG OTEL_TAG=v0.165.0
+ARG OTEL_SHA256=3dff58306830a91c2aa9fa1e19ef1fb336c7adbfd49f7607ddf6d7b3173720a6
+{% elif CONFIGURED_ARCH == "arm64" %}
+ARG OTEL_ARCH=arm64
+ARG OTEL_TAG=v0.165.0
+ARG OTEL_SHA256=4dcfb6b69dfa10132c593ed5782823eec79dc408a0d68291e1c4adc5879d0948
+{% else %}
+ARG OTEL_ARCH=amd64
+ARG OTEL_TAG=v0.165.0
+ARG OTEL_SHA256=dafb5174344dd15f339fd8208783b17122fb4cd37fa7e5461fb09d99df212b4b
+{% endif %}
+RUN version="${OTEL_TAG#v}" && \
+    deb="otelcol-contrib_${version}_linux_${OTEL_ARCH}.deb" && \
+    wget -v -O "/tmp/$deb" \
+        "https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/${OTEL_TAG}/$deb" && \
+    echo "${OTEL_SHA256}  /tmp/$deb" | sha256sum -c - && \
+    dpkg --info "/tmp/$deb" && \
+    (dpkg -i "/tmp/$deb" || apt-get install -f -y) && \
+    ln -sf /usr/bin/otelcol-contrib /usr/local/bin/otelcol-contrib && \
+    rm "/tmp/$deb"
+
+COPY ["start.sh", "otel.sh", "/usr/bin/"]
+RUN chmod +x /usr/bin/start.sh /usr/bin/otel.sh
+COPY ["supervisord.conf", "/etc/supervisor/conf.d/"]
+COPY ["critical_processes", "/etc/supervisor"]
+
+FROM $BASE
+
+ARG image_version
+
+{{ rsync_from_builder_stage() }}
+
+## Make apt-get non-interactive
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Pass the image_version to container
+ENV IMAGE_VERSION=$image_version
+
+ENTRYPOINT ["/usr/local/bin/supervisord"]
+

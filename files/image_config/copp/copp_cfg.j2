@@ -1,3 +1,5 @@
+{% set num_ports = (PORT | length) if PORT is defined else 0 %}
+{% set port_scaled_burst_size = [[(num_ports * 1.05) | round(0, 'ceil') | int, 100] | max, 2100] | min %}
 {
     "COPP_GROUP": {
 	    "default": {
@@ -43,6 +45,21 @@
 {% endif %}
 		    "red_action":"drop"
 	    },
+	    "queue3_group1": {
+		    "trap_action":"trap",
+		    "trap_priority":"4",
+		    "queue": "3",
+		    "meter_type":"packets",
+		    "mode":"sr_tcm",
+{% if DEVICE_METADATA is defined and DEVICE_METADATA['localhost'] is defined and DEVICE_METADATA['localhost']['type'] is defined and 'Mgmt' in DEVICE_METADATA['localhost']['type'] %}
+		    "cir":"300",
+		    "cbs":"300",
+{% else %}
+		    "cir":"100",
+		    "cbs":"{{ port_scaled_burst_size }}",
+{% endif %}
+		    "red_action":"drop"
+	    },
 	    "queue1_group1": {
 		    "trap_action":"trap",
 		    "trap_priority":"1",
@@ -61,6 +78,16 @@
 		    "mode":"sr_tcm",
 		    "cir":"600",
 		    "cbs":"600",
+		    "red_action":"drop"
+	    },
+	    "queue1_group3": {
+		    "trap_action":"trap",
+		    "trap_priority":"1",
+		    "queue": "1",
+		    "meter_type":"packets",
+		    "mode":"sr_tcm",
+		    "cir":"200",
+		    "cbs":"200",
 		    "red_action":"drop"
 	    },
 	    "queue2_group1": {
@@ -94,7 +121,7 @@
 	    },
 	    "lldp": {
 		    "trap_ids": "lldp",
-		    "trap_group": "queue4_group3"
+		    "trap_group": "queue3_group1"
 	    },
 	    "dhcp_relay": {
 		    "trap_ids": "dhcp,dhcpv6",
@@ -102,7 +129,7 @@
 	    },
 	    "udld": {
 		    "trap_ids": "udld",
-		    "trap_group": "queue4_group3",
+		    "trap_group": "queue3_group1",
 		    "always_enabled": "true"
 	    },
 	    "ip2me": {
@@ -121,6 +148,11 @@
 	    "sflow": {
 		    "trap_group": "queue2_group1",
 		    "trap_ids": "sample_packet"
+	    },
+	    "neighbor_miss": {
+		    "trap_ids": "neighbor_miss",
+		    "trap_group": "queue1_group3",
+		    "always_enabled": "true"
 	    }
     }
 }

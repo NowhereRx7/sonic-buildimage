@@ -1,0 +1,88 @@
+{
+	"PVST_GLOBAL_VALID": {
+		"sonic-spanning-tree:sonic-spanning-tree": {
+			"sonic-spanning-tree:STP": {
+				"STP_LIST": [
+					{
+						"keyleaf": "GLOBAL",
+						"mode": "pvst",
+						"rootguard_timeout": "30",
+						"forward_delay": "15",
+						"hello_time": "2",
+						"max_age": "20",
+						"priority": "32768"
+					}
+				]
+			},
+			"sonic-spanning-tree:STP_PORT": {
+				"STP_PORT_LIST": [
+					{
+						"ifname": "Ethernet0",
+						"enabled": "true",
+						"root_guard": "false",
+						"bpdu_guard": "false",
+						"bpdu_guard_do_disable": "false",
+						"uplink_fast": "false",
+						"portfast": "false",
+						"path_cost": "200",
+						"priority": "128"
+					}
+				]
+			}
+		}
+	},
+	"PVST_VLAN_VALID": {
+		"sonic-spanning-tree:sonic-spanning-tree": {
+			"sonic-spanning-tree:STP": {
+				"STP_LIST": [
+					{
+						"keyleaf": "GLOBAL",
+						"mode": "pvst"
+					}
+				]
+			},
+			"sonic-spanning-tree:STP_VLAN": {
+				"STP_VLAN_LIST": [
+					{
+						"name": "Vlan120",
+						"vlanid": "120",
+						"enabled": "true",
+						"priority": "32768"
+					}
+				]
+			}
+		},
+		"sonic-vlan:sonic-vlan": {
+			"sonic-vlan:VLAN": {
+				"VLAN_LIST": [
+					{
+						"name": "Vlan120",
+						"vlanid": 120
+					}
+				]
+			}
+		}
+	},
+	"PVST_VLAN_MISSING_VLAN": {
+		"sonic-spanning-tree:sonic-spanning-tree": {
+			"sonic-spanning-tree:STP": {
+				"STP_LIST": [
+					{
+						"keyleaf": "GLOBAL",
+						"mode": "pvst"
+					}
+				]
+			},
+			"sonic-spanning-tree:STP_VLAN": {
+				"STP_VLAN_LIST": [
+					{
+						"name": "Vlan120",
+						"vlanid": "120",
+						"enabled": "true",
+						"priority": "32768"
+					}
+				]
+			}
+		}
+	}
+}
