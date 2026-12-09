@@ -26,7 +26,6 @@
 #include <linux/slab.h>
 #include <linux/device.h>
 #include <linux/pci.h>
-
 #include "wb_pinctrl_intel.h"
 
 static int g_c3000_gpio_debug = 0;
@@ -303,52 +302,37 @@ static int pci_dev_init(wb_gpio_data_t *wb_gpio_data, struct pci_dev *pci_dev)
     C3000_GPIO_VERBOSE("Enter vendor 0x%x, device 0x%x.\n",
         pci_dev->vendor, pci_dev->device);
 
-    C3000_GPIO_VERBOSE("start pci_enable_device!\n");
     err = pci_enable_device(pci_dev);
     if (err) {
         dev_err(&pci_dev->dev, "Failed to enable pci device, ret:%d.\n", err);
         return err;
     }
 
-    err = pci_request_region(pci_dev, 0, "P2SB");
-    if (err) {
-        dev_err(&pci_dev->dev, "Requesting C3000 P2SB BAR0 region failed, ret: %d\n", err);
-        goto err_disable;
-    }
-
-    C3000_GPIO_VERBOSE("start pci_set_master!\n");
     pci_set_master(pci_dev);
 
     base = pci_iomap(pci_dev, wb_gpio_data->pci_bar, 0);
     if (!base) {
         dev_err(&pci_dev->dev, "pci_iomap bar: %d failed\n", wb_gpio_data->pci_bar);
-        err = -ENOMEM;
-        goto err_release;
+        pci_disable_device(pci_dev);
+        return -ENOMEM;
     }
-    wb_gpio_data->pci_mem_base = base;
 
+    wb_gpio_data->pci_mem_base = base;
     for (i = 0; i < dnv_soc_data.ncommunities; i++) {
         wb_gpio_data->res[i] = base + dnv_soc_data.communities[i].dw_base;
     }
     return 0;
-err_release:
-    pci_release_region(pci_dev, wb_gpio_data->pci_bar);
-err_disable:
-    pci_disable_device(pci_dev);
-    return err;
 }
 
 static void pci_dev_release(wb_gpio_data_t *wb_gpio_data)
 {
-    struct pci_dev *pci_dev;
+    struct pci_dev *pci_dev = wb_gpio_data->pci_dev;
 
-    pci_dev = wb_gpio_data->pci_dev;
     if (wb_gpio_data->pci_mem_base) {
         pci_iounmap(pci_dev, wb_gpio_data->pci_mem_base);
+        wb_gpio_data->pci_mem_base = NULL;
     }
-    pci_release_region(pci_dev, wb_gpio_data->pci_bar);
     pci_disable_device(pci_dev);
-    return;
 }
 
 static int wb_gpio_driver_probe(struct platform_device *plat_dev)
@@ -429,7 +413,7 @@ static int wb_gpio_driver_probe(struct platform_device *plat_dev)
     return 0;
 }
 
-static int wb_gpio_driver_remove(struct platform_device *plat_dev)
+static void wb_gpio_driver_remove(struct platform_device *plat_dev)
 {
     wb_gpio_data_t *wb_gpio_data;
 
@@ -437,7 +421,6 @@ static int wb_gpio_driver_remove(struct platform_device *plat_dev)
 
     wb_gpio_data = platform_get_drvdata(plat_dev);
     pci_dev_release(wb_gpio_data);
-    return 0;
 }
 
 static const struct of_device_id gpio_c3000_match[] = {

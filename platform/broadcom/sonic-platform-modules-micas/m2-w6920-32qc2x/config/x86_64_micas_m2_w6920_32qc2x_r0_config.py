@@ -556,22 +556,22 @@ MANUINFO_CONF = {
             "funcname": "get_bcm5387_version",
             "params" : {
                 "before": [
-                    {"gettype": "cmd", "cmd": "echo 99 > /sys/class/gpio/export"},
-                    {"gettype": "cmd", "cmd": "echo out > /sys/class/gpio/gpio99/direction"},
-                    {"gettype": "cmd", "cmd": "echo 0 > /sys/class/gpio/gpio99/value"},
+                    {"gettype": "cmd", "cmd": "echo 457 > /sys/class/gpio/export"},
+                    {"gettype": "cmd", "cmd": "echo out > /sys/class/gpio/gpio457/direction"},
+                    {"gettype": "cmd", "cmd": "echo 0 > /sys/class/gpio/gpio457/value"},
                     # select update 5387
                     {"gettype": "io", "io_addr": 0x991, "value": 0x6},
                     {"gettype": "io", "io_addr": 0x990, "value": 0x1},
                     {"gettype": "io", "io_addr": 0x9a6, "value": 0x2},
                     {"gettype": "io", "io_addr": 0x9d4, "value": 0x0},
                     {"gettype": "cmd", "cmd": "modprobe wb_spi_gpio"},
-                    {"gettype": "cmd", "cmd": "modprobe wb_spi_gpio_device sck=139 miso=88 mosi=89 cs=87 bus=0 gpio_chip_name=wb_gpio_c3000"},
+                    {"gettype": "cmd", "cmd": "modprobe wb_spi_gpio_device sck=139 miso=88 mosi=89 cs=87 bus=0 gpio_chip_name=INTC3000:00"},
                     {"gettype": "cmd", "cmd": "modprobe wb_spi_93xx46 spi_bus_num=0"},
                 ],
                 "get_version": "md5sum /sys/bus/spi/devices/spi0.0/eeprom | awk '{print $1}'",
                 "after": [
-                    {"gettype": "cmd", "cmd": "echo 1 > /sys/class/gpio/gpio99/value"},
-                    {"gettype": "cmd", "cmd": "echo 99 > /sys/class/gpio/unexport"},
+                    {"gettype": "cmd", "cmd": "echo 1 > /sys/class/gpio/gpio457/value"},
+                    {"gettype": "cmd", "cmd": "echo 457 > /sys/class/gpio/unexport"},
                 ],
                 "finally": [
                     {"gettype": "cmd", "cmd": "rmmod wb_spi_93xx46"},
@@ -707,7 +707,59 @@ MAC_DEFAULT_PARAM = [
 
 
 DRIVERLISTS = [
-    {"name": "wb_gpio_c3000", "delay": 30},
+    {"name": "i2c_ismt", "delay": 0},
+    {"name": "i2c_i801", "delay": 0},
+    {"name": "i2c_dev", "delay": 0},
+    {"name": "i2c_algo_bit", "delay": 0},
+    {"name": "i2c_gpio", "delay": 0},
+    {"name": "i2c_mux", "delay": 0},
+    {"name": "wb_i2c_gpio_device gpio_sda=31 gpio_scl=32 gpio_chip_name=INTC3000:00", "delay": 0},
+    {"name": "mdio_bitbang", "delay": 0},
+    {"name": "mdio_gpio", "delay": 0},
+    {"name": "wb_mdio_gpio_device gpio_mdc=33 gpio_mdio=34 gpio_chip_name=INTC3000:00", "delay": 0},
+    {"name": "platform_common dfd_my_type=0x40c1", "delay":0},
+    {"name": "wb_fpga_pcie", "delay": 0},
+    {"name": "wb_pcie_dev", "delay": 0},
+    {"name": "wb_pcie_dev_device", "delay": 0},
+    {"name": "wb_lpc_drv", "delay": 0},
+    {"name": "wb_lpc_drv_device", "delay": 0},
+    {"name": "wb_io_dev", "delay": 0},
+    {"name": "wb_io_dev_device", "delay": 0},
+    {"name": "wb_i2c_dev", "delay": 0},
+    {"name": "wb_fpga_i2c_bus_drv", "delay": 0},
+    {"name": "wb_fpga_i2c_bus_device", "delay": 0},
+    {"name": "wb_fpga_pca954x_drv", "delay": 0},
+    {"name": "wb_fpga_pca954x_device", "delay": 0},
+    {"name": "wb_i2c_dev_device", "delay": 0},
+    {"name": "lm75", "delay":0},
+    {"name": "tmp401", "delay":0},
+    {"name": "optoe", "delay":0},
+    {"name": "at24", "delay":0},
+    {"name": "wb_mac_bsc", "delay": 0},
+    {"name": "pmbus_core", "delay": 0},
+    {"name": "ucd9000", "delay": 0},
+    {"name": "wb_xdpe132g5c_pmbus", "delay":0},
+    {"name": "xdpe12284", "delay": 0},
+    {"name": "wb_csu550", "delay":0},
+    {"name": "tps53679", "delay": 0},
+    {"name": "wb_wdt", "delay": 0},
+    {"name": "wb_wdt_device", "delay": 0},
+    {"name": "plat_dfd", "delay":0},
+    {"name": "plat_switch", "delay":0},
+    {"name": "plat_fan", "delay":0},
+    {"name": "plat_psu", "delay":0},
+    {"name": "plat_sff", "delay":0},
+    {"name": "plat_sensor", "delay":0},
+    {"name": "hw_test", "delay": 0},
+    {"name": "firmware_driver_cpld", "delay": 0},
+    {"name": "firmware_driver_ispvme", "delay": 0},
+    {"name": "firmware_driver_sysfs", "delay": 0},
+    {"name": "wb_firmware_upgrade_device", "delay": 0},
+]
+
+DRIVERLISTS_OLD_VERSION = [
+    {"name": "wb_pinctrl_intel", "delay": 30},
+    {"name": "wb_gpio_c3000", "delay": 0},
     {"name": "wb_gpio_c3000_device", "delay": 0},
     {"name": "i2c_ismt", "delay": 0},
     {"name": "i2c_i801", "delay": 0},
@@ -753,8 +805,15 @@ DRIVERLISTS = [
     {"name": "plat_sff", "delay":0},
     {"name": "plat_sensor", "delay":0},
     {"name": "hw_test", "delay": 0},
+    {"name": "firmware_driver_cpld", "delay": 0},
+    {"name": "firmware_driver_ispvme", "delay": 0},
+    {"name": "firmware_driver_sysfs", "delay": 0},
+    {"name": "wb_firmware_upgrade_device", "delay": 0},
 ]
 
+BIOS_DRIVERLISTS = {
+    "3BARZA616": DRIVERLISTS_OLD_VERSION,
+}
 
 DEVICE = [
     {"name":"24c02", "bus": 2, "loc": 0x56},
@@ -1272,10 +1331,10 @@ UPGRADE_SUMMARY = {
                 "is_support_warm_upg": 1,
                 "init_cmd": [
                     {"cmd": "modprobe wb_spi_gpio", "gettype": "cmd"},
-                    {"cmd": "modprobe wb_spi_gpio_device sck=139 miso=88 mosi=89 cs=87 bus=0 gpio_chip_name=wb_gpio_c3000", "gettype": "cmd"},
-                    {"cmd": "echo 99 > /sys/class/gpio/export", "gettype": "cmd"},
-                    {"cmd": "echo out > /sys/class/gpio/gpio99/direction", "gettype": "cmd", "delay": 0.1},
-                    {"cmd": "echo 0 > /sys/class/gpio/gpio99/value", "gettype": "cmd", "delay": 0.1},
+                    {"cmd": "modprobe wb_spi_gpio_device sck=139 miso=88 mosi=89 cs=87 bus=0 gpio_chip_name=INTC3000:00", "gettype": "cmd"},
+                    {"cmd": "echo 611 > /sys/class/gpio/export", "gettype": "cmd"},
+                    {"cmd": "echo out > /sys/class/gpio/gpio611/direction", "gettype": "cmd", "delay": 0.1},
+                    {"cmd": "echo 0 > /sys/class/gpio/gpio611/value", "gettype": "cmd", "delay": 0.1},
                     {"io_addr": 0x991, "value": 0xfa, "gettype": "io"},
                     {"io_addr": 0x990, "value": 0xfd, "gettype": "io"},
                     {"io_addr": 0x9a6, "value": 0xfe, "gettype": "io"},
@@ -1288,12 +1347,13 @@ UPGRADE_SUMMARY = {
                     {"io_addr": 0x9a6, "value": 0xff, "gettype": "io"},
                     {"io_addr": 0x990, "value": 0xfc, "gettype": "io"},
                     {"io_addr": 0x991, "value": 0xf8, "gettype": "io"},
-                    {"cmd": "echo 1 > /sys/class/gpio/gpio99/value", "gettype": "cmd"},
-                    {"cmd": "echo 99 > /sys/class/gpio/unexport", "gettype": "cmd", "delay": 0.1},
+                    {"cmd": "echo 1 > /sys/class/gpio/gpio611/value", "gettype": "cmd"},
+                    {"cmd": "echo 611 > /sys/class/gpio/unexport", "gettype": "cmd", "delay": 0.1},
                     {"cmd": "rmmod wb_spi_gpio_device", "gettype": "cmd"},
                     {"cmd": "rmmod wb_spi_gpio", "gettype": "cmd", "delay": 0.1},
                 ],
             },
+
 
             "chain3": {
                 "name": "BIOS",
@@ -1323,7 +1383,7 @@ UPGRADE_SUMMARY = {
                 "is_support_warm_upg": 0,
                 "init_cmd": [
                     {"cmd": "modprobe wb_spi_gpio", "gettype": "cmd"},
-                    {"cmd": "modprobe wb_spi_gpio_device sck=139 miso=88 mosi=89 cs=87 bus=0 gpio_chip_name=wb_gpio_c3000", "gettype": "cmd"},
+                    {"cmd": "modprobe wb_spi_gpio_device sck=139 miso=88 mosi=89 cs=87 bus=0 gpio_chip_name=INTC3000:00", "gettype": "cmd"},
                     {"cmd": "modprobe wb_spi_93xx46 spi_bus_num=0", "gettype": "cmd", "delay": 0.1},
                 ],
                 "finish_cmd": [

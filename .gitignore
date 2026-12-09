@@ -9,8 +9,14 @@ rules/config.user
 
 # Build artifacts
 fsroot/
+fsroot-*/
 fs.*
 target/
+
+# Auto-extracted OpenVEX statements (regenerated from src/*/patches/
+# during the build by scripts/sbom_extract_vex_from_patches.py).
+# Manually-authored VEX statements live in vex/manual/ and ARE tracked.
+vex/auto/
 *.deb
 *.udeb
 *.changes
@@ -22,6 +28,7 @@ target/
 *dbg.j2
 *.img
 *.pyc
+*.mod
 
 # Slave docker log files
 sonic-slave*/*.log
@@ -64,6 +71,9 @@ src/**/debian/build/
 src/**/debian/files
 src/**/debian/stamp-autotools-files
 
+# checksum file to detect sonic-frr patch-set changes
+src/sonic-frr/.sonic-frr-patch-*.sha1
+
 # .o files
 src/**/*.o
 
@@ -78,12 +88,18 @@ platform/**/debian/*
 !platform/**/debian/compat
 !platform/**/debian/*.postinst
 !platform/**/debian/*.install
+!platform/**/debian/*.service
+!platform/**/debian/*.conf
 platform/**/build
 platform/**/*.ko
 platform/**/*.mod.c
 platform/**/*.mod.o
 platform/**/*.o
 platform/**/*.d
+!platform/**/etc/systemd/system/*.d
+!platform/**/systemd/*.service.d
+!platform/**/etc/systemd/system.conf.d
+!platform/**/etc/modules-load.d
 platform/**/*.cmd
 platform/**/*.order
 platform/broadcom/sonic-platform-modules-dell/s5232f/sonic_platform/ipmihelper.py
@@ -93,6 +109,7 @@ platform/broadcom/sonic-platform-modules-dell/z9100/modules/dell_ich.c
 platform/broadcom/sonic-platform-modules-dell/z9100/modules/dell_mailbox.c
 platform/broadcom/sonic-platform-modules-dell/z9264f/sonic_platform/ipmihelper.py
 platform/cisco-8000
+platform/pensando/pensando-sonic-artifacts
 
 # buildinfo
 files/build/buildinfo
@@ -117,3 +134,32 @@ sources.list.*
 
 # Generated mirror configs
 apt-retries-count
+
+# Generated Bazel state.
+/bazel-*
+**/MODULE.bazel.lock
+**/Cargo.Bazel.lock
+/.bazelrc.user
+/artifacts/swss/
+/artifacts/sflow/
+/artifacts/gnmi/
+/artifacts/orchagent/
+/artifacts/orchagent-owner/
+/artifacts/orchagent-download/
+
+# Evidence produced by the shared OCI jobs before source-image validation.
+/artifacts/gbsyncd/
+/artifacts/archive/
+/artifacts/swss-layer/
+/artifacts/config-engine/
+
+/artifacts/dash-ha/
+/artifacts/otel/
+
+# Verified P4RT owner TAR handoff.
+/.bazel-inputs/p4rt-owner/
+
+# dpkg cache-validation script outputs
+poc-results/
+cache-validation-out/
+poc-run.log
